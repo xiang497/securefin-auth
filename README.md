@@ -73,7 +73,7 @@ Invoke-RestMethod "$base/logout" -Method Post -Headers $headers -WebSession $cus
 
 | Route | Expected behaviour |
 | --- | --- |
-| POST /register | Creates a customer. Existing addresses receive the same 202 response. |
+| POST /register | Creates a customer and returns 202. An address already in use returns 409. Email matching ignores case and surrounding whitespace. |
 | POST /login | Returns 200 and a fresh session cookie, or generic 401 for invalid credentials. |
 | GET /me | Returns the authenticated account ID and effective role. |
 | GET /accounts/{accountId} | Lets a customer view only their own access demonstration. |
@@ -98,6 +98,8 @@ Invoke-RestMethod "$base/logout" -Method Post -Headers $headers -WebSession $cus
 Run `node --test` for the loopback HTTP integration suite. To run the same suite over TLS 1.3, set SECUREFIN_TEST_CERT and SECUREFIN_TEST_KEY to an isolated localhost test certificate and private key. For a private CA, set SECUREFIN_TEST_CA to its CA certificate. Run `node --test` to verify certificate validation, TLS negotiation, HSTS and cookie attributes. On Windows, this suite carries TLS over a local named pipe so local web filtering does not replace the test certificate. Run `node admin.js verify-audit` with the application configuration to verify a persistent audit chain.
 
 ## Prototype choices and limits
+
+Registration reports duplicate email addresses to help users identify existing accounts. This reveals account existence through registration. Login still uses the same generic error for unknown emails and incorrect passphrases. Registration requests are rate-limited.
 
 This prototype uses a single process and embedded SQLite. The Q2 database-service boundary, DB mTLS and per-store database grants would apply when moving D1–D4 to a separate service. SQLite triggers enforce append-only operations through the schema. A database-file administrator can bypass them, and detecting audit truncation requires an external trusted checkpoint. The deployment depends on filesystem access controls for the trusted account and role tables.
 

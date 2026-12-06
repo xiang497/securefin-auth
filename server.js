@@ -127,8 +127,9 @@ export function createApp({ db, keys, origin, tls, now = Date.now }) {
         active += 1;
         try {
           if (registration) {
-            await auth.register(account);
-            return send(202, { message: 'Registration request processed' });
+            const created = await auth.register(account);
+            if (!created) return send(409, { error: 'An account already exists with this email address.' });
+            return send(202, { message: 'Account created' });
           }
           const newToken = await auth.login(account, validToken);
           if (!newToken) return send(401, { error: 'Invalid credentials' });

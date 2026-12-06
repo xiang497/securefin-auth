@@ -117,7 +117,7 @@ form.onsubmit = (event) => {
     }
     if (isRegistration) {
       setMode(false);
-      message('Registration request processed. Sign in with your credentials.');
+      message('Account created. Sign in with your credentials.');
     } else if (await checkSession()) {
       message('Signed in.');
     } else {

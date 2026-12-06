@@ -87,11 +87,18 @@ test('SecureFin HTTP interface', async (t) => {
   let customerId;
   await t.test('customer registration and login persist protected credentials and issue a cookie', async () => {
     assert.equal((await call('/register', { body: customer })).status, 202);
-    assert.equal((await call('/register', { body: customer })).status, 202);
     const registered = db.prepare('SELECT * FROM accounts WHERE id NOT IN (SELECT account FROM roles WHERE role = ?)').get('admin');
     assert.match(registered.verifier, /^[a-f0-9]{64}$/);
     assert.match(registered.salt, /^[a-f0-9]{32}$/);
     assert.doesNotMatch(JSON.stringify(registered), /customer@example|demonstration/i);
+
+    const duplicate = await call('/register', {
+      body: { email: ' CUSTOMER@example.test ', password: 'Another synthetic passphrase' },
+    });
+    assert.equal(duplicate.status, 409);
+    assert.equal(duplicate.payload.error, 'An account already exists with this email address.');
+    assert.equal(db.prepare('SELECT count(*) AS count FROM accounts').get().count, 2);
+    assert.deepEqual(db.prepare('SELECT * FROM accounts WHERE id = ?').get(registered.id), registered);
 
     const login = await call('/login', { body: customer });
     assert.equal(login.status, 200);
