@@ -47,6 +47,10 @@ try {
 }
 ```
 
+### Use the browser portal
+
+After starting the server, open http://127.0.0.1:8080/ in HTTP demo mode or https://localhost:8443/ in HTTPS mode. Create a customer account, sign in, and open the customer area to see a 200 response. With the same customer session, open the administrator area to see a 403 response. Use **Sign out** to revoke the session. An administrator provisioned with the CLI can sign in through the same form and use the administrator area.
+
 ### Exercise the API
 
 For the HTTP demonstration, run these commands from a second PowerShell 7 window. For HTTPS, use https://localhost:8443 after trusting the certificate. The JSON fields are email and password. Send an Origin matching the base URL for every POST. PowerShell retains the session cookie in the web session.
@@ -59,8 +63,11 @@ Invoke-RestMethod "$base/register" -Method Post -Headers $headers -ContentType '
 Invoke-RestMethod "$base/login" -Method Post -Headers $headers -ContentType 'application/json' -Body $body -SessionVariable customerSession
 $me = Invoke-RestMethod "$base/me" -WebSession $customerSession
 Invoke-RestMethod "$base/accounts/$($me.accountId)" -WebSession $customerSession
-Invoke-RestMethod "$base/admin" -WebSession $customerSession -SkipHttpErrorCheck -StatusCodeVariable status
-$status
+try {
+    (Invoke-WebRequest "$base/admin" -WebSession $customerSession -UseBasicParsing -ErrorAction Stop).StatusCode
+} catch {
+    if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { throw }
+}
 Invoke-RestMethod "$base/logout" -Method Post -Headers $headers -WebSession $customerSession
 ```
 

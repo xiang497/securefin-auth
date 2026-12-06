@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SecureFin Customer Portal</title>
+  <link rel="stylesheet" href="/assets/portal.css">
+  <script src="/assets/portal.js" defer></script>
+</head>
+<body>
+  <header class="top"><div class="wrap"><span class="brand">SecureFin</span><span>Customer portal</span></div></header>
+  <main class="wrap">
+    <section id="sign-in" class="panel">
+      <h1>Sign in to SecureFin</h1>
+      <form id="credentials">
+        <label for="email">Email address</label>
+        <input id="email" type="email" autocomplete="username" maxlength="254" required>
+        <label for="password">Passphrase</label>
+        <input id="password" type="password" autocomplete="current-password" maxlength="1024" required>
+        <button id="submit" type="submit">Sign in</button>
+      </form>
+      <button id="switch-mode" class="text-button" type="button">Create a customer account</button>
+    </section>
+    <section id="account" class="panel" hidden>
+      <h1>Your account</h1>
+      <dl><dt>Role</dt><dd id="role"></dd><dt>Account ID</dt><dd id="account-id"></dd></dl>
+      <div class="actions">
+        <button id="customer-access" type="button">Open customer area</button>
+        <button id="admin-access" type="button">Open administrator area</button>
+      </div>
+      <button id="logout" class="text-button" type="button">Sign out</button>
+    </section>
+    <p id="status" class="status" role="status" aria-live="polite" hidden></p>
+  </main>
+</body>
+</html>

@@ -8,6 +8,13 @@ import { credentials, keysFrom, mac } from './security.js';
 import { openDatabase } from './storage.js';
 
 const authenticatedRoles = ['customer', 'admin'];
+const portalFiles = new Map([
+  ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/assets/portal.css', ['portal.css', 'text/css; charset=utf-8']],
+  ['/assets/portal.js', ['portal.js', 'text/javascript; charset=utf-8']],
+].map(([route, [name, type]]) => [
+  route, { type, body: readFileSync(new URL('./web/' + name, import.meta.url)) },
+]));
 
 function limiter(now) {
   const buckets = new Map();
@@ -84,6 +91,13 @@ export function createApp({ db, keys, origin, tls, now = Date.now }) {
 
       const ip = req.socket.remoteAddress;
       if (!consume('requests:' + ip, 240)) return send(429, { error: 'Try again later' });
+      const asset = method === 'GET' && portalFiles.get(path);
+      if (asset) {
+        res.setHeader('Content-Type', asset.type);
+        res.setHeader('Content-Security-Policy',
+          "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+        return res.end(asset.body);
+      }
       if (method === 'POST' && req.headers.origin !== origin) {
         auth.audit('origin_denied');
         return send(403, { error: 'Forbidden' });
