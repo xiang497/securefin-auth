@@ -1,0 +1,175 @@
+import { readFileSync, mkdirSync } from 'node:fs';
+import { createServer as http } from 'node:http';
+import { createServer as https } from 'node:https';
+import { dirname, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { authentication } from './auth.js';
+import { credentials, keysFrom, mac } from './security.js';
+import { openDatabase } from './storage.js';
+
+const authenticatedRoles = ['customer', 'admin'];
+
+function limiter(now) {
+  const buckets = new Map();
+  const windowMs = 15 * 60_000;
+  let sweepAt = 0;
+
+  return (key, limit) => {
+    const at = now();
+    if (at >= sweepAt) {
+      for (const [name, bucket] of buckets) {
+        if (at >= bucket.until) buckets.delete(name);
+      }
+      sweepAt = at + 60_000;
+    }
+    let bucket = buckets.get(key);
+    if (!bucket || at >= bucket.until) {
+      if (!bucket && buckets.size >= 20_000) return false;
+      bucket = { until: at + windowMs, attempts: 0 };
+      buckets.set(key, bucket);
+    }
+    if (bucket.attempts >= limit) return false;
+    bucket.attempts += 1;
+    return true;
+  };
+}
+
+async function readJson(req) {
+  if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    return { error: 415 };
+  }
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    bytes += chunk.length;
+    if (bytes > 4096) return { error: 413 };
+    chunks.push(chunk);
+  }
+  try {
+    return { value: JSON.parse(Buffer.concat(chunks).toString('utf8')) };
+  } catch {
+    return { error: 400 };
+  }
+}
+
+export function createApp({ db, keys, origin, tls, now = Date.now }) {
+  const auth = authentication(db, keys, now);
+  const consume = limiter(now);
+  const cookieName = tls ? '__Host-securefin' : 'securefin_demo';
+  const cookie = (token, expired = false) =>
+    `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict${tls ? '; Secure' : ''}${expired ? '; Max-Age=0' : ''}`;
+  const create = tls ? (options, handler) => https({ ...options, ...tls, minVersion: 'TLSv1.3' }, handler) : http;
+  let active = 0;
+
+  return create({ requestTimeout: 10_000, headersTimeout: 5_000 }, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+    if (tls) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+
+    function send(status, value) {
+      res.statusCode = status;
+      if (value === undefined) return res.end();
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify(value));
+    }
+
+    try {
+      if (req.headers.host !== new URL(origin).host) return send(400, { error: 'Invalid host' });
+      const method = req.method;
+      const path = new URL(req.url, origin).pathname;
+      const token = (req.headers.cookie ?? '').split(';').map((part) => part.trim())
+        .find((part) => part.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
+      const validToken = /^[a-f0-9]{64}$/.test(token ?? '') ? token : null;
+
+      if (method === 'POST' && req.headers.origin !== origin) {
+        auth.audit('origin_denied');
+        return send(403, { error: 'Forbidden' });
+      }
+      const ip = req.socket.remoteAddress;
+      if (!consume('requests:' + ip, 240)) return send(429, { error: 'Try again later' });
+
+      if (method === 'POST' && ['/register', '/login'].includes(path)) {
+        res.setHeader('Connection', 'close');
+        if (!consume(path + ':' + ip, path === '/login' ? 30 : 10)) {
+          auth.audit('auth_rate_limited');
+          return send(429, { error: 'Try again later' });
+        }
+        const body = await readJson(req);
+        if (body.error) return send(body.error, { error: 'Invalid request body' });
+        const registration = path === '/register';
+        const account = credentials(body.value, registration);
+        if (!account) {
+          auth.audit(registration ? 'registration_rejected' : 'login_failure');
+          return send(registration ? 400 : 401, {
+            error: registration ? 'Invalid registration details' : 'Invalid credentials',
+          });
+        }
+        if (active >= 4 || (!registration &&
+            !consume('account:' + mac(keys.lookup, account.email), 100))) {
+          auth.audit('auth_rate_limited');
+          return send(429, { error: 'Try again later' });
+        }
+        active += 1;
+        try {
+          if (registration) {
+            await auth.register(account);
+            return send(202, { message: 'Registration request processed' });
+          }
+          const newToken = await auth.login(account, validToken);
+          if (!newToken) return send(401, { error: 'Invalid credentials' });
+          res.setHeader('Set-Cookie', cookie(newToken));
+          return send(200, { message: 'Signed in' });
+        } finally {
+          active -= 1;
+        }
+      }
+
+      const isLogout = method === 'POST' && path === '/logout';
+      const isMe = method === 'GET' && path === '/me';
+      const isAdmin = method === 'GET' && path === '/admin';
+      const owner = method === 'GET' && /^\/accounts\/([a-f0-9-]{36})$/.exec(path);
+      if (!isLogout && !isMe && !isAdmin && !owner) return send(404, { error: 'Not found' });
+
+      const roles = isAdmin ? ['admin'] : owner ? ['customer'] : authenticatedRoles;
+      const result = auth.authorize(validToken, roles, owner?.[1], isLogout);
+      if (result.status === 401) {
+        res.setHeader('Set-Cookie', cookie('', true));
+        return send(401, { error: 'Authentication required' });
+      }
+      if (result.status === 403) return send(403, { error: 'Forbidden' });
+      if (isLogout) {
+        res.setHeader('Set-Cookie', cookie('', true));
+        return send(204);
+      }
+      return send(200, { accountId: result.accountId, role: result.role });
+    } catch {
+      console.error('SecureFin request failed.');
+      if (!res.headersSent) send(500, { error: 'Internal server error' });
+      else res.end();
+    }
+  });
+}
+
+export function databasePath() {
+  const path = resolve(process.env.SECUREFIN_DB ?? 'data/securefin.sqlite');
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  return path;
+}
+
+function start() {
+  const keys = keysFrom(process.env.SECUREFIN_MASTER_KEY);
+  const demo = process.env.SECUREFIN_HTTP_DEMO === '1';
+  const port = Number(process.env.SECUREFIN_PORT ?? (demo ? 8080 : 8443));
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid SECUREFIN_PORT.');
+  const tls = demo ? null : {
+    key: readFileSync(process.env.SECUREFIN_TLS_KEY),
+    cert: readFileSync(process.env.SECUREFIN_TLS_CERT),
+  };
+  const origin = `${demo ? 'http' : 'https'}://localhost${port === (demo ? 80 : 443) ? '' : ':' + port}`;
+  const db = openDatabase(databasePath());
+  const app = createApp({ db, keys, origin, tls });
+  app.listen(port, '127.0.0.1', () => console.log(`SecureFin listening at ${origin}`));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) start();
