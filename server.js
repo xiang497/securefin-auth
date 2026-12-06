@@ -82,12 +82,12 @@ export function createApp({ db, keys, origin, tls, now = Date.now }) {
         .find((part) => part.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
       const validToken = /^[a-f0-9]{64}$/.test(token ?? '') ? token : null;
 
+      const ip = req.socket.remoteAddress;
+      if (!consume('requests:' + ip, 240)) return send(429, { error: 'Try again later' });
       if (method === 'POST' && req.headers.origin !== origin) {
         auth.audit('origin_denied');
         return send(403, { error: 'Forbidden' });
       }
-      const ip = req.socket.remoteAddress;
-      if (!consume('requests:' + ip, 240)) return send(429, { error: 'Try again later' });
 
       if (method === 'POST' && ['/register', '/login'].includes(path)) {
         res.setHeader('Connection', 'close');
@@ -166,7 +166,7 @@ function start() {
     key: readFileSync(process.env.SECUREFIN_TLS_KEY),
     cert: readFileSync(process.env.SECUREFIN_TLS_CERT),
   };
-  const origin = `${demo ? 'http' : 'https'}://localhost${port === (demo ? 80 : 443) ? '' : ':' + port}`;
+  const origin = `${demo ? 'http://127.0.0.1' : 'https://localhost'}${port === (demo ? 80 : 443) ? '' : ':' + port}`;
   const db = openDatabase(databasePath());
   const app = createApp({ db, keys, origin, tls });
   app.listen(port, '127.0.0.1', () => console.log(`SecureFin listening at ${origin}`));
