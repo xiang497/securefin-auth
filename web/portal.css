@@ -25,6 +25,12 @@ form { display: grid; gap: .55rem; }
 label, dt { font-weight: 650; }
 input, button { font: inherit; border-radius: .4rem; min-height: 2.75rem; }
 input { padding: .55rem .75rem; width: 100%; border: 1px solid #8395aa; margin-bottom: .6rem; }
+.password-row { display: flex; align-items: stretch; gap: .45rem; margin-bottom: .6rem; }
+.password-row input { min-width: 0; margin: 0; }
+#confirmation-fields label { display: block; margin-bottom: .55rem; }
+button.visibility { background: white; color: #164c88; border-color: #8395aa; flex-shrink: 0; padding-inline: .55rem; font-size: .875rem; }
+button.visibility:hover { background: #e9f1fa; }
+.field-error { color: #a22e2e; margin: 0 0 .6rem; }
 button { border: 1px solid #18569a; padding: .55rem .9rem; background: #18569a; color: white; font-weight: 650; cursor: pointer; }
 button:hover { background: #12457e; }
 button:disabled { opacity: .65; cursor: wait; }

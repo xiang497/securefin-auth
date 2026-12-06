@@ -16,7 +16,18 @@
         <label for="email">Email address</label>
         <input id="email" type="email" autocomplete="username" maxlength="254" required>
         <label for="password">Passphrase</label>
-        <input id="password" type="password" autocomplete="current-password" maxlength="1024" required>
+        <div class="password-row">
+          <input id="password" type="password" autocomplete="current-password" maxlength="1024" required>
+          <button id="show-password" class="visibility" type="button" aria-controls="password">Show password</button>
+        </div>
+        <div id="confirmation-fields" hidden>
+          <label for="confirmation">Confirm passphrase</label>
+          <div class="password-row">
+            <input id="confirmation" type="password" autocomplete="new-password" maxlength="1024" aria-describedby="confirmation-error" disabled>
+            <button id="show-confirmation" class="visibility" type="button" aria-controls="confirmation">Show confirmation</button>
+          </div>
+          <p id="confirmation-error" class="field-error" aria-live="polite" hidden></p>
+        </div>
         <button id="submit" type="submit">Sign in</button>
       </form>
       <button id="switch-mode" class="text-button" type="button">Create a customer account</button>
