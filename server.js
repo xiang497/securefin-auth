@@ -71,7 +71,8 @@ export function createApp({ db, keys, origin, tls, now = Date.now }) {
   return create({ requestTimeout: 10_000, headersTimeout: 5_000 }, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+    res.setHeader('Referrer-Policy', 'no-referrer');
     if (tls) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
 
     function send(status, value) {

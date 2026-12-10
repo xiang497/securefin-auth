@@ -179,6 +179,13 @@ test('SecureFin HTTP interface', async (t) => {
     assert.equal((await call('/me', { cookie: login.cookie })).status, 401);
   });
 
+  await t.test('every response sends referrer and content-security policies', async () => {
+    const response = await call('/me');
+    assert.equal(response.headers['referrer-policy'], 'no-referrer');
+    assert.match(response.headers['content-security-policy'], /object-src 'none'/);
+    assert.match(response.headers['content-security-policy'], /base-uri 'none'/);
+  });
+  
   await t.test('login limits and append-only audit controls apply', async () => {
     clock += 15 * 60_000;
     for (let attempt = 0; attempt < 30; attempt += 1) {
