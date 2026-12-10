@@ -186,6 +186,14 @@ test('SecureFin HTTP interface', async (t) => {
     assert.match(response.headers['content-security-policy'], /base-uri 'none'/);
   });
   
+  await t.test('audit entries record the client IP and stay verifiable', async () => {
+    await call('/login', { body: { ...customer, password: 'incorrect' } });
+    const last = db.prepare('SELECT event, ip FROM audit ORDER BY id DESC LIMIT 1').get();
+    assert.equal(last.event, 'login_failure');
+    assert.equal(last.ip, pipe ? null : '127.0.0.1');
+    assert.equal(auth.verifyAudit(), true);
+  });
+  
   await t.test('login limits and append-only audit controls apply', async () => {
     clock += 15 * 60_000;
     for (let attempt = 0; attempt < 30; attempt += 1) {

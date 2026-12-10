@@ -19,7 +19,7 @@ export function openDatabase(path) {
     ) STRICT;
     CREATE INDEX IF NOT EXISTS session_account ON sessions(account);
     CREATE TABLE IF NOT EXISTS audit (
-      id INTEGER PRIMARY KEY, at TEXT NOT NULL, event TEXT NOT NULL, account TEXT,
+      id INTEGER PRIMARY KEY, at TEXT NOT NULL, event TEXT NOT NULL, account TEXT, ip TEXT,
       previous TEXT NOT NULL, mac TEXT NOT NULL
     ) STRICT;
     CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit

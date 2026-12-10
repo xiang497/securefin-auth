@@ -3,7 +3,7 @@ import { createServer as http } from 'node:http';
 import { createServer as https } from 'node:https';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { authentication } from './auth.js';
+import { authentication, requestSource } from './auth.js';
 import { credentials, keysFrom, mac } from './security.js';
 import { openDatabase } from './storage.js';
 
@@ -69,6 +69,7 @@ export function createApp({ db, keys, origin, tls, now = Date.now }) {
   let active = 0;
 
   return create({ requestTimeout: 10_000, headersTimeout: 5_000 }, async (req, res) => {
+    requestSource.enterWith(req.socket.remoteAddress ?? null);
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
