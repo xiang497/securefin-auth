@@ -1,6 +1,7 @@
 import {
   argon2, createCipheriv, createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual,
 } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 
 const derive = promisify(argon2);
@@ -47,10 +48,13 @@ export function encryptEmail(email, account, key) {
   return [nonce, cipher.getAuthTag(), ciphertext].map((part) => part.toString('hex')).join('.');
 }
 
-const commonPasswords = new Set([
-  'passwordpassword', 'passwordpasswordpassword', '123456789012345',
-  '1234567890123456', 'qwertyuiopasdfgh', 'letmeinletmeinletmein',
-]);
+// ASVS 6.2.4: common passwords that meet the 15-character minimum.
+// Built by tools/build-common-passwords.mjs.
+const commonPasswords = new Set(
+  readFileSync(new URL('./common-passwords.txt', import.meta.url), 'utf8')
+    .split(/\r?\n/)
+    .filter(Boolean),
+);
 
 export function credentials(body, registration = false) {
   if (!body || Array.isArray(body) || typeof body !== 'object') return null;
