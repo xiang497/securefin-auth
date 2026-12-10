@@ -106,7 +106,7 @@ test('SecureFin HTTP interface', async (t) => {
     if (tls) {
       assert.match(login.headers['set-cookie'][0], /^__Host-securefin=.*; Secure$/);
       assert.equal(login.protocol, 'TLSv1.3');
-      assert.equal(login.headers['strict-transport-security'], 'max-age=31536000');
+      assert.equal(login.headers['strict-transport-security'], 'max-age=31536000; includeSubDomains');
     }
     previousCookie = login.cookie;
     const me = await call('/me', { cookie: previousCookie });
