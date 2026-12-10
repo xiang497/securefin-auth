@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { createServer as http } from 'node:http';
 import { createServer as https } from 'node:https';
@@ -160,9 +161,16 @@ export function createApp({ db, keys, origin, tls, now = Date.now }) {
         return send(204);
       }
       return send(200, { accountId: result.accountId, role: result.role });
-    } catch {
-      console.error('SecureFin request failed.');
-      if (!res.headersSent) send(500, { error: 'Internal server error' });
+    } catch (error) {
+      // ASVS 16.3.4: log unexpected errors with a reference; ASVS 16.5.1: tell the user only the reference.
+      const incident = randomUUID();
+      console.error(`SecureFin request failed. Incident ${incident}: ${error?.name ?? 'Error'}`);
+      try {
+        auth.audit('internal_error');
+      } catch {
+        console.error(`Incident ${incident}: audit log unavailable.`);
+      }
+      if (!res.headersSent) send(500, { error: 'Internal server error', incident });
       else res.end();
     }
   });

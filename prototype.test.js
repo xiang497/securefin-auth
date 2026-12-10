@@ -194,6 +194,18 @@ test('SecureFin HTTP interface', async (t) => {
     assert.equal(auth.verifyAudit(), true);
   });
   
+  await t.test('unexpected errors return only an incident ID and are audited', async () => {
+    const login = await call('/login', { body: customer });
+    db.exec('ALTER TABLE sessions RENAME TO sessions_hidden');
+    const failed = await call('/me', { cookie: login.cookie });
+    db.exec('ALTER TABLE sessions_hidden RENAME TO sessions');
+    assert.equal(failed.status, 500);
+    assert.deepEqual(Object.keys(failed.payload), ['error', 'incident']);
+    assert.equal(failed.payload.error, 'Internal server error');
+    assert.match(failed.payload.incident, /^[0-9a-f-]{36}$/);
+    assert.equal(db.prepare('SELECT event FROM audit ORDER BY id DESC LIMIT 1').get().event, 'internal_error');
+  });
+  
   await t.test('login limits and append-only audit controls apply', async () => {
     clock += 15 * 60_000;
     for (let attempt = 0; attempt < 30; attempt += 1) {
