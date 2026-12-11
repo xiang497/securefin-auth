@@ -1,9 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { createServer as http } from 'node:http';
 import { createServer as https } from 'node:https';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { authentication } from './auth.js';
+import { authentication, requestSource } from './auth.js';
 import { credentials, keysFrom, mac } from './security.js';
 import { openDatabase } from './storage.js';
 
@@ -69,10 +70,12 @@ export function createApp({ db, keys, origin, tls, now = Date.now }) {
   let active = 0;
 
   return create({ requestTimeout: 10_000, headersTimeout: 5_000 }, async (req, res) => {
+    requestSource.enterWith(req.socket.remoteAddress ?? null);
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
-    if (tls) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    if (tls) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
 
     function send(status, value) {
       res.statusCode = status;
@@ -158,9 +161,16 @@ export function createApp({ db, keys, origin, tls, now = Date.now }) {
         return send(204);
       }
       return send(200, { accountId: result.accountId, role: result.role });
-    } catch {
-      console.error('SecureFin request failed.');
-      if (!res.headersSent) send(500, { error: 'Internal server error' });
+    } catch (error) {
+      // ASVS 16.3.4: log unexpected errors with a reference; ASVS 16.5.1: tell the user only the reference.
+      const incident = randomUUID();
+      console.error(`SecureFin request failed. Incident ${incident}: ${error?.name ?? 'Error'}`);
+      try {
+        auth.audit('internal_error');
+      } catch {
+        console.error(`Incident ${incident}: audit log unavailable.`);
+      }
+      if (!res.headersSent) send(500, { error: 'Internal server error', incident });
       else res.end();
     }
   });

@@ -1,9 +1,13 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { credentials, digest, encryptEmail, equalHex, mac, passwordVerifier } from './security.js';
 import { transaction } from './storage.js';
 
 const idleMs = 15 * 60_000;
 const absoluteMs = 8 * 60 * 60_000;
+
+// ASVS 16.2.1: the client IP of the request being handled, recorded in every audit row.
+export const requestSource = new AsyncLocalStorage();
 
 export function authentication(db, keys, now = Date.now) {
   const dummySalt = randomBytes(16).toString('hex');
@@ -13,10 +17,10 @@ export function authentication(db, keys, now = Date.now) {
   const removeSession = db.prepare('DELETE FROM sessions WHERE token_hash = ?');
   const lastAudit = db.prepare('SELECT id, mac FROM audit ORDER BY id DESC LIMIT 1');
   const auditRows = db.prepare('SELECT * FROM audit ORDER BY id');
-  const addAudit = db.prepare('INSERT INTO audit VALUES (?, ?, ?, ?, ?, ?)');
+  const addAudit = db.prepare('INSERT INTO audit VALUES (?, ?, ?, ?, ?, ?, ?)');
 
-  function auditMac(id, at, event, account, previous) {
-    return mac(keys.audit, JSON.stringify([id, at, event, account, previous]));
+  function auditMac(id, at, event, account, ip, previous) {
+    return mac(keys.audit, JSON.stringify([id, at, event, account, ip, previous]));
   }
 
   function audit(event, account = null) {
@@ -24,7 +28,8 @@ export function authentication(db, keys, now = Date.now) {
     const id = (last?.id ?? 0) + 1;
     const previous = last?.mac ?? 'genesis';
     const at = new Date(now()).toISOString();
-    addAudit.run(id, at, event, account, previous, auditMac(id, at, event, account, previous));
+    const ip = requestSource.getStore() ?? null;
+    addAudit.run(id, at, event, account, ip, previous, auditMac(id, at, event, account, ip, previous));
   }
 
   function verifyAudit() {
@@ -33,7 +38,7 @@ export function authentication(db, keys, now = Date.now) {
     for (const row of auditRows.iterate()) {
       id += 1;
       if (row.id !== id || row.previous !== previous ||
-          !equalHex(row.mac, auditMac(id, row.at, row.event, row.account, previous))) return false;
+          !equalHex(row.mac, auditMac(id, row.at, row.event, row.account, row.ip, previous))) return false;
       previous = row.mac;
     }
     return true;

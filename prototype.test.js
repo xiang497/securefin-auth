@@ -106,7 +106,7 @@ test('SecureFin HTTP interface', async (t) => {
     if (tls) {
       assert.match(login.headers['set-cookie'][0], /^__Host-securefin=.*; Secure$/);
       assert.equal(login.protocol, 'TLSv1.3');
-      assert.equal(login.headers['strict-transport-security'], 'max-age=31536000');
+      assert.equal(login.headers['strict-transport-security'], 'max-age=31536000; includeSubDomains');
     }
     previousCookie = login.cookie;
     const me = await call('/me', { cookie: previousCookie });
@@ -179,6 +179,33 @@ test('SecureFin HTTP interface', async (t) => {
     assert.equal((await call('/me', { cookie: login.cookie })).status, 401);
   });
 
+  await t.test('every response sends referrer and content-security policies', async () => {
+    const response = await call('/me');
+    assert.equal(response.headers['referrer-policy'], 'no-referrer');
+    assert.match(response.headers['content-security-policy'], /object-src 'none'/);
+    assert.match(response.headers['content-security-policy'], /base-uri 'none'/);
+  });
+  
+  await t.test('audit entries record the client IP and stay verifiable', async () => {
+    await call('/login', { body: { ...customer, password: 'incorrect' } });
+    const last = db.prepare('SELECT event, ip FROM audit ORDER BY id DESC LIMIT 1').get();
+    assert.equal(last.event, 'login_failure');
+    assert.equal(last.ip, pipe ? null : '127.0.0.1');
+    assert.equal(auth.verifyAudit(), true);
+  });
+  
+  await t.test('unexpected errors return only an incident ID and are audited', async () => {
+    const login = await call('/login', { body: customer });
+    db.exec('ALTER TABLE sessions RENAME TO sessions_hidden');
+    const failed = await call('/me', { cookie: login.cookie });
+    db.exec('ALTER TABLE sessions_hidden RENAME TO sessions');
+    assert.equal(failed.status, 500);
+    assert.deepEqual(Object.keys(failed.payload), ['error', 'incident']);
+    assert.equal(failed.payload.error, 'Internal server error');
+    assert.match(failed.payload.incident, /^[0-9a-f-]{36}$/);
+    assert.equal(db.prepare('SELECT event FROM audit ORDER BY id DESC LIMIT 1').get().event, 'internal_error');
+  });
+  
   await t.test('login limits and append-only audit controls apply', async () => {
     clock += 15 * 60_000;
     for (let attempt = 0; attempt < 30; attempt += 1) {
