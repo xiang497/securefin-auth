@@ -85,15 +85,18 @@ export function createApp({ db, keys, origin, tls, now = Date.now }) {
     }
 
     try {
-      if (req.headers.host !== new URL(origin).host) return send(400, { error: 'Invalid host' });
+           if (req.headers.host !== new URL(origin).host) return send(400, { error: 'Invalid host' });
       const method = req.method;
-      const path = new URL(req.url, origin).pathname;
+      const ip = req.socket.remoteAddress;
+      if (!consume('requests:' + ip, 240)) return send(429, { error: 'Try again later' });
+      // F7: a malformed request target is the client's mistake (400), not a server error (500).
+      const target = URL.parse(req.url, origin);
+      if (!target) return send(400, { error: 'Invalid request target' });
+      const path = target.pathname;
       const token = (req.headers.cookie ?? '').split(';').map((part) => part.trim())
         .find((part) => part.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
       const validToken = /^[a-f0-9]{64}$/.test(token ?? '') ? token : null;
 
-      const ip = req.socket.remoteAddress;
-      if (!consume('requests:' + ip, 240)) return send(429, { error: 'Try again later' });
       const asset = method === 'GET' && portalFiles.get(path);
       if (asset) {
         res.setHeader('Content-Type', asset.type);

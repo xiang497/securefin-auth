@@ -205,7 +205,14 @@ test('SecureFin HTTP interface', async (t) => {
     assert.match(failed.payload.incident, /^[0-9a-f-]{36}$/);
     assert.equal(db.prepare('SELECT event FROM audit ORDER BY id DESC LIMIT 1').get().event, 'internal_error');
   });
-  
+    await t.test('malformed request targets get 400 and no internal_error entry', async () => {
+    const errors = () => db.prepare("SELECT count(*) AS count FROM audit WHERE event = 'internal_error'").get().count;
+    const before = errors();
+    for (const path of ['//', 'http://[', '//x:99999999/']) {
+      assert.equal((await call(path)).status, 400);
+    }
+    assert.equal(errors(), before);
+  });
   await t.test('login limits and append-only audit controls apply', async () => {
     clock += 15 * 60_000;
     for (let attempt = 0; attempt < 30; attempt += 1) {
