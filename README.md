@@ -84,22 +84,41 @@ Invoke-RestMethod "$base/logout" -Method Post -Headers $headers -WebSession $cus
 
 | Q1 risk | Implemented control | Code |
 | --- | --- | --- |
-| R01 Credential spoofing | 15-character registration minimum, illustrative common-password list, peppered Argon2id with unique salts, generic credential errors, per-source and per-account limits | security.js, server.js, auth.js |
-| R02 Session hijacking | TLS 1.3, host-only Secure cookie, opaque 256-bit token, SHA-256 token lookup, token rotation, idle and absolute expiry | server.js, auth.js |
+| R01 Credential spoofing | 15-character registration minimum, 10,898-entry common-password list, peppered Argon2id with unique salts, generic credential errors, per-source and per-account limits | security.js, common-passwords.txt, server.js, auth.js |
+| R02 Session hijacking | TLS 1.3, HSTS with includeSubDomains, host-only Secure cookie, opaque 256-bit token, SHA-256 token lookup, token rotation, idle and absolute expiry | server.js, auth.js |
 | R03 Account tampering | Exact credential fields, bound SQL parameters, transactional account creation, server-selected customer role | security.js, auth.js |
-| R04 Repudiation | UTC event timestamps, redacted event records, append-only triggers and HMAC chain verification | auth.js, storage.js, admin.js |
-| R05 Disclosure | AES-256-GCM encrypted email, keyed address lookup, separated keys, generic errors, no credential or session token in logs | security.js, auth.js, server.js |
+| R04 Repudiation | UTC event timestamps, client IP in every audit entry, redacted event records, append-only triggers and HMAC chain verification | auth.js, storage.js, server.js, admin.js |
+| R05 Disclosure | AES-256-GCM encrypted email, keyed address lookup, separated keys, generic errors with an incident ID, Referrer-Policy no-referrer, no credential or session token in logs | security.js, auth.js, server.js |
 | R06 Login DoS | 4 KiB request body limit, per-source request limits, four concurrent Argon2 operations | server.js |
 | R07 Privilege escalation | Central RBAC with ownership checks, role lookup for every protected request, offline admin creation | auth.js, server.js, admin.js |
 | R08 Session tampering | HMAC binds token hash, account, role and timestamps. Role changes invalidate sessions on access. Logout deletes the session. | auth.js |
 
 ## Validation
 
-Run `node --test` for the loopback HTTP integration suite. To run the same suite over TLS 1.3, set SECUREFIN_TEST_CERT and SECUREFIN_TEST_KEY to an isolated localhost test certificate and private key. For a private CA, set SECUREFIN_TEST_CA to its CA certificate. Run `node --test` to verify certificate validation, TLS negotiation, HSTS and cookie attributes. On Windows, this suite carries TLS over a local named pipe so local web filtering does not replace the test certificate. Run `node admin.js verify-audit` with the application configuration to verify a persistent audit chain.
+Run `node --test` from the repository folder. It runs the HTTP integration suite (prototype.test.js) and the password-policy unit tests (security.test.js). All 15 tests should pass.
+
+To run the same suite over TLS 1.3, which also checks certificate validation, HSTS and cookie attributes, create a localhost test certificate outside the repository. On Windows, Git for Windows includes OpenSSL:
+
+```powershell
+mkdir $HOME\dev\tls-test
+& "C:\Program Files\Git\usr\bin\openssl.exe" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost" -keyout "$HOME\dev\tls-test\key.pem" -out "$HOME\dev\tls-test\cert.pem"
+$env:SECUREFIN_TEST_CERT = "$HOME\dev\tls-test\cert.pem"
+$env:SECUREFIN_TEST_KEY = "$HOME\dev\tls-test\key.pem"
+node --test
+Remove-Item Env:SECUREFIN_TEST_CERT, Env:SECUREFIN_TEST_KEY
+```
+
+For a private CA, also set SECUREFIN_TEST_CA to its CA certificate. On Windows, this suite carries TLS over a local named pipe so local web filtering does not replace the test certificate; audit entries made over the pipe record no client IP. Run `node admin.js verify-audit` with the application configuration to verify a persistent audit chain.
+
+The common-password list comes from the SecLists xato-net top 1,000,000 passwords, keeping entries of 15 or more characters. Rebuild it with `node tools/build-common-passwords.mjs`.
+
+### Upgrading an existing database
+
+The audit table now has a client IP column. A database created before this change cannot record new events. Stop the server and delete the `data` folder (or the file named by SECUREFIN_DB) so it is recreated on the next start. Use synthetic data only, so nothing of value is lost.
 
 ## Prototype choices and limits
 
-Registration reports duplicate email addresses to help users identify existing accounts. This reveals account existence through registration. Login still uses the same generic error for unknown emails and incorrect passphrases. Registration requests are rate-limited.
+Registration reports duplicate email addresses to help users identify existing accounts. This reveals account existence through registration, a documented trade-off against ASVS 6.3.8, which is Level 3; the project targets Level 2. Login still uses the same generic error for unknown emails and incorrect passphrases. Registration requests are rate-limited.
 
 This prototype uses a single process and embedded SQLite. The Q2 database-service boundary, DB mTLS and per-store database grants would apply when moving D1–D4 to a separate service. SQLite triggers enforce append-only operations through the schema. A database-file administrator can bypass them, and detecting audit truncation requires an external trusted checkpoint. The deployment depends on filesystem access controls for the trusted account and role tables.
 
